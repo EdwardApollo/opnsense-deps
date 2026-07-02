@@ -2773,7 +2773,22 @@ static int create_enque_hm(struct ins_entry_info *info)
 		return FAILURE;
 	info->enqueue_params = info->paramptr;
 	param = (struct en_ehash_enqueue_param *)info->paramptr;
-	param->mtu = cpu_to_be16(info->l2_info.mtu);
+	{
+	uint16_t mtu = info->l2_info.mtu;
+	/*
+	 * Account for L2 headers inserted by the HM chain
+	 * (4B per 802.1Q tag, 8B PPPoE). Otherwise the ucode
+	 * MTU check counts them against the egress MTU and
+	 * drops full-size DF frames on tagged WANs (#21).
+	 */
+	if (mtu != 0xffff) {
+		mtu += VLAN_HDR_SIZE *
+		    info->l2_info.num_egress_vlan_hdrs;
+		if (info->l2_info.add_pppoe_hdr)
+			mtu += 8;
+	}
+	param->mtu = cpu_to_be16(mtu);
+}
 	//param->bpid = cpu_to_be16(frag_info_g.frag_bp_id);
 	param->bpid = frag_info_g.frag_bp_id;
 #if 0
