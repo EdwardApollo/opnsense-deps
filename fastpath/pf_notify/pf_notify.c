@@ -216,13 +216,6 @@ pfn_insert_state(struct pf_kstate *s)
 	if (!pfn_open)
 		return;
 
-	/* Mark state as sloppy so PF skips strict TCP sequence validation.
-	 * When CDX offloads a flow, PF's seq tracking goes stale. During
-	 * failover, packets return to PF — sloppy mode prevents PF from
-	 * dropping them as "BAD state" due to out-of-window sequence.
-	 * PFSTATE_SLOPPY is 0x0002 (netpfil/pf/pf.h). */
-	s->state_flags |= 0x0002;
-
 	pfn_fill_event(&ev, PFN_EVENT_INSERT, s);
 	pfn_queue_event(&ev);
 }
@@ -265,6 +258,16 @@ pfn_update_state(struct pf_kstate *s)
 
 	if (!ready)
 		return;
+
+	/* Mark state as sloppy so PF skips strict TCP sequence validation.
+	 * When CDX offloads a flow, PF's seq tracking goes stale; sloppy
+	 * mode prevents punted/failover packets from being dropped as
+	 * out-of-window.  Set here (offload-eligibility) rather than at
+	 * state insert so that states which never approach offload —
+	 * router-terminated, ICMP, policy-routed — retain PF's full
+	 * sequence validation.  PFSTATE_SLOPPY is 0x0002 (netpfil/pf/pf.h).
+	 * Idempotent bit-set under PF_STATE_LOCK. */
+	s->state_flags |= 0x0002;
 
 	/* Cheap lockless pre-check — harmless races just produce a
 	 * duplicate READY event that CMM handles idempotently. */
