@@ -2773,7 +2773,17 @@ static int create_enque_hm(struct ins_entry_info *info)
 		return FAILURE;
 	info->enqueue_params = info->paramptr;
 	param = (struct en_ehash_enqueue_param *)info->paramptr;
-	param->mtu = cpu_to_be16(info->l2_info.mtu);
+	/*
+	 * DIAGNOSTIC BUILD -- DO NOT MERGE.
+	 * Disable the ucode MTU/frag check for routed flows entirely,
+	 * matching the bridge and PPPoE-relay paths (mtu = 0xffff,
+	 * "disable frag").  Purpose: if the VLAN-WAN first-data-segment
+	 * stall (#21) persists with this build, the enqueue MTU check is
+	 * exonerated and the fault lies elsewhere in the offloaded TX
+	 * path.  Trades away hardware IPv4 fragmentation, which DF-set
+	 * traffic never uses.
+	 */
+	param->mtu = cpu_to_be16(0xffff);
 	//param->bpid = cpu_to_be16(frag_info_g.frag_bp_id);
 	param->bpid = frag_info_g.frag_bp_id;
 #if 0
