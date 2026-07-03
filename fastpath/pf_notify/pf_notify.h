@@ -77,15 +77,18 @@ _Static_assert(sizeof(struct pfn_event) == 128,
 struct pfn_counter_entry {
 	uint64_t	id;		/* PF state ID */
 	uint32_t	creatorid;	/* PF state creator ID */
-	uint32_t	pad;
+	uint32_t	flags;		/* out: PFN_CE_* result flags */
 	uint64_t	packets[2];	/* delta [0]=forward, [1]=reply */
 	uint64_t	bytes[2];	/* delta [0]=forward, [1]=reply */
 };
 
+/* Result flags written back by the kernel per entry. */
+#define PFN_CE_STATE_GONE	0x00000001u	/* pf state no longer exists */
+
 struct pfn_counter_update {
 	uint32_t	count;		/* number of entries */
 	uint32_t	pad;
-	const struct pfn_counter_entry *entries;	/* userspace pointer */
+	struct pfn_counter_entry *entries;	/* userspace pointer (in/out) */
 };
 
 #ifdef _KERNEL

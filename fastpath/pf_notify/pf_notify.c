@@ -415,8 +415,16 @@ pfn_dev_ioctl(struct cdev *dev __unused, u_long cmd, caddr_t data,
 	CURVNET_SET(TD_TO_VNET(td));
 
 	for (i = 0; i < upd->count; i++) {
+		entries[i].flags = 0;
 		s = pf_find_state_byid(entries[i].id, entries[i].creatorid);
 		if (s == NULL) {
+			/*
+			 * The pf state is gone but the consumer still
+			 * tracks (and re-offloads) this flow — a lost
+			 * DELETE event.  Report it so userspace can tear
+			 * the orphaned hardware flow down.
+			 */
+			entries[i].flags |= PFN_CE_STATE_GONE;
 			pfn_counter_misses++;
 			continue;
 		}
@@ -436,8 +444,12 @@ pfn_dev_ioctl(struct cdev *dev __unused, u_long cmd, caddr_t data,
 
 	CURVNET_RESTORE();
 
+	/* Return per-entry result flags to the consumer. */
+	error = copyout(entries, upd->entries,
+	    upd->count * sizeof(*entries));
+
 	free(entries, M_TEMP);
-	return (0);
+	return (error);
 }
 
 static int

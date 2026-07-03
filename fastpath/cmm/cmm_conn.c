@@ -810,13 +810,42 @@ stats_sync_flush(struct cmm_global *g, struct pfn_counter_entry *entries,
 	if (count == 0)
 		return;
 
+	uint32_t i;
+
 	upd.count = count;
 	upd.pad = 0;
 	upd.entries = entries;
 
-	if (ioctl(g->pfnotify_fd, PFN_IOC_UPDATE_COUNTERS, &upd) < 0)
+	if (ioctl(g->pfnotify_fd, PFN_IOC_UPDATE_COUNTERS, &upd) < 0) {
 		cmm_print(CMM_LOG_WARN, "stats_sync: ioctl failed: %s",
 		    strerror(errno));
+		return;
+	}
+
+	/*
+	 * Reconciliation: entries flagged STATE_GONE reference pf states
+	 * that no longer exist — the DELETE event was lost (ring
+	 * overflow has no retry path for DELETE).  Without this, the
+	 * hardware keeps forwarding and NAT-rewriting a flow pf believes
+	 * is dead, and the maintenance sweep re-offloads it forever.
+	 * Tear the orphan down here.  Catches every orphan that still
+	 * passes traffic within one sync interval.
+	 */
+	for (i = 0; i < count; i++) {
+		struct cmm_conn *conn;
+
+		if (!(entries[i].flags & PFN_CE_STATE_GONE))
+			continue;
+		conn = conn_find_by_pfid(entries[i].id,
+		    entries[i].creatorid);
+		if (conn == NULL)
+			continue;	/* companion id, or already gone */
+		cmm_print(CMM_LOG_INFO,
+		    "conn: pf state %016llx vanished without DELETE; "
+		    "removing orphaned flow (proto=%u)",
+		    (unsigned long long)entries[i].id, conn->proto);
+		conn_remove(g, conn);
+	}
 }
 
 void
