@@ -247,6 +247,19 @@ pfn_update_state(struct pf_kstate *s)
 	if (!pfn_open)
 		return;
 
+	/*
+	 * Never offload states pf routes contrary to the FIB
+	 * (route-to / reply-to / dup-to).  CMM resolves flow egress
+	 * from the system routing table (PF_ROUTE RTM_GET), so a
+	 * policy-routed state would be programmed out the default
+	 * route's interface, contradicting pf's routing decision
+	 * (we-are-mono/opnsense-deps#18).  Such states stay on the
+	 * software path, which honors pf routing; all other states
+	 * offload as before.
+	 */
+	if (s->rt != PF_NOPFROUTE)
+		return;
+
 	proto = s->key[PF_SK_WIRE]->proto;
 	src_st = s->src.state;
 	dst_st = s->dst.state;
