@@ -710,6 +710,8 @@ dpa_get_tx_info_by_itf(PRouteEntry rt_entry,
     PRouteEntry tnl_route, uint32_t *qosmark, uint32_t hash)
 {
 	struct dpa_iface_info *iface, *cur;
+	static const uint8_t zero_mac[ETH_ALEN] = { 0 };
+	const uint8_t *src_mac = NULL;
 	int depth;
 
 	if (rt_entry == NULL || rt_entry->itf == NULL)
@@ -758,6 +760,17 @@ dpa_get_tx_info_by_itf(PRouteEntry rt_entry,
 				    0x8100;
 				l2_info->num_egress_vlan_hdrs++;
 			}
+			/*
+			 * The outermost logical interface owns the frame's
+			 * source MAC; it may differ from the physical port
+			 * (e.g. a spoofed lladdr on an 802.1Q WAN). CMM plumbs
+			 * it via FPP_CMD_VLAN_ENTRY into vlan_info.mac_addr;
+			 * prefer it when registered.
+			 */
+			if (src_mac == NULL &&
+			    memcmp(cur->vlan_info.mac_addr, zero_mac,
+			    ETH_ALEN) != 0)
+				src_mac = cur->vlan_info.mac_addr;
 			cur = cur->vlan_info.parent;
 		} else if (cur->if_flags & IF_TYPE_LAGG) {
 			cur = cur->lagg_info.parent;
@@ -792,9 +805,14 @@ dpa_get_tx_info_by_itf(PRouteEntry rt_entry,
 			/* Reached physical port — extract TX info */
 			struct eth_iface_info *eth = &cur->eth_info;
 
-			/* L2 header: dst MAC from route, src MAC from port */
+			/*
+			 * L2 header: dst MAC from route, src MAC from the
+			 * outermost logical interface when it registered
+			 * one, otherwise from the physical port.
+			 */
 			memcpy(l2_info->l2hdr, rt_entry->dstmac, 6);
-			memcpy(l2_info->l2hdr + 6, eth->mac_addr, 6);
+			memcpy(l2_info->l2hdr + 6,
+			    (src_mac != NULL) ? src_mac : eth->mac_addr, 6);
 
 			l2_info->mtu = cur->mtu;
 
