@@ -144,6 +144,7 @@ static struct cdev	*pfn_cdev;
 /* Statistics */
 static uint64_t		pfn_events_total;
 static uint64_t		pfn_events_dropped;
+static int		pfn_notify_insert = 0;	/* INSERT events off by default */
 static uint64_t		pfn_counter_updates;
 static uint64_t		pfn_counter_misses;
 
@@ -214,6 +215,15 @@ pfn_insert_state(struct pf_kstate *s)
 	struct pfn_event ev;
 
 	if (!pfn_open)
+		return;
+
+	/*
+	 * INSERT events are informational only (the consumer logs them
+	 * at TRACE); under state churn they consume ring capacity that
+	 * DELETE events — which have no retry path — may need.  Off by
+	 * default; enable via net.pfnotify.notify_insert for debugging.
+	 */
+	if (!pfn_notify_insert)
 		return;
 
 	pfn_fill_event(&ev, PFN_EVENT_INSERT, s);
@@ -547,6 +557,11 @@ pfn_sysctl_init(void)
 	    OID_AUTO, "ring_size", CTLFLAG_RD,
 	    SYSCTL_NULL_INT_PTR, PFN_RING_SIZE,
 	    "Ring buffer capacity (events)");
+
+	SYSCTL_ADD_INT(&pfn_sysctl_ctx, SYSCTL_CHILDREN(parent),
+	    OID_AUTO, "notify_insert", CTLFLAG_RW,
+	    &pfn_notify_insert, 0,
+	    "Queue INSERT events (informational; off by default)");
 
 	SYSCTL_ADD_U64(&pfn_sysctl_ctx, SYSCTL_CHILDREN(parent),
 	    OID_AUTO, "events_total", CTLFLAG_RD,
