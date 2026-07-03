@@ -10,6 +10,8 @@
  */
 
 #include <sys/types.h>
+#include <syslog.h>
+#include <stdarg.h>
 #include <sys/event.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -48,6 +50,27 @@
 #include "libfci.h"
 
 struct cmm_global cmm_g;
+
+void
+cmm_log_write(int level, const char *fmt, ...)
+{
+	static const char *pfx[] = { "ERR", "WARN", "INFO", "DBG", "TRC" };
+	static const int pri[] = { LOG_ERR, LOG_WARNING, LOG_INFO,
+	    LOG_DEBUG, LOG_DEBUG };
+	va_list ap;
+
+	if (level < 0 || level > CMM_LOG_TRACE)
+		level = CMM_LOG_ERR;
+	va_start(ap, fmt);
+	if (cmm_g.foreground) {
+		fprintf(stderr, "cmm[%s]: ", pfx[level]);
+		vfprintf(stderr, fmt, ap);
+		fputc('\n', stderr);
+	} else {
+		vsyslog(pri[level], fmt, ap);
+	}
+	va_end(ap);
+}
 
 /*
  * Top-level FCI async event dispatcher.
@@ -176,8 +199,10 @@ main(int argc, char *argv[])
 		}
 	}
 
-	/* Daemonize unless -f */
+	/* Daemonize unless -f; switch logging to syslog so output is
+	 * not lost with the detached stderr. */
 	if (!g->foreground) {
+		openlog("cmm", LOG_PID | LOG_NDELAY, LOG_DAEMON);
 		if (daemon(0, 1) < 0) {
 			cmm_print(CMM_LOG_ERR, "daemon: %s", strerror(errno));
 			pidfile_remove(pfh);

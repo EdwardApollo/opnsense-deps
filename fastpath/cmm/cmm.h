@@ -75,14 +75,15 @@ struct cmm_global {
 
 extern struct cmm_global cmm_g;
 
-/* Logging */
+/* Logging.  Foreground: stderr.  Daemonized: syslog(3), so events
+ * (deny-rule loading, offload failures, route invalidations) remain
+ * observable in production instead of vanishing with the detached
+ * stderr. */
+void cmm_log_write(int level, const char *fmt, ...) __printflike(2, 3);
+
 #define cmm_print(level, fmt, ...) do {					\
-	if ((level) <= cmm_g.debug_level) {				\
-		const char *_pfx[] = { "ERR", "WARN", "INFO",		\
-		    "DBG", "TRC" };					\
-		fprintf(stderr, "cmm[%s]: " fmt "\n",			\
-		    _pfx[(level)], ##__VA_ARGS__);			\
-	}								\
+	if ((level) <= cmm_g.debug_level)				\
+		cmm_log_write((level), fmt, ##__VA_ARGS__);		\
 } while (0)
 
 #endif /* CMM_H */
