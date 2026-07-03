@@ -198,7 +198,7 @@ cmm_deny_init(const char *confpath)
 {
 	FILE *f;
 	char line[256];
-	int lineno;
+	int lineno, candidates;
 
 	if (confpath == NULL)
 		confpath = CMM_DENY_CONF;
@@ -217,6 +217,7 @@ cmm_deny_init(const char *confpath)
 	}
 
 	lineno = 0;
+	candidates = 0;
 	while (fgets(line, sizeof(line), f) != NULL) {
 		struct cmm_deny_rule *r;
 		struct cmm_deny_rule tmp;
@@ -237,6 +238,8 @@ cmm_deny_init(const char *confpath)
 		/* Skip empty lines and comments */
 		if (*p == '\0' || *p == '#')
 			continue;
+
+		candidates++;
 
 		if (parse_rule(p, &tmp) < 0) {
 			cmm_print(CMM_LOG_WARN,
@@ -260,6 +263,19 @@ cmm_deny_init(const char *confpath)
 	fclose(f);
 	cmm_print(CMM_LOG_INFO, "deny: loaded %d rule%s from %s",
 	    deny_count, deny_count == 1 ? "" : "s", confpath);
+
+	/*
+	 * Fail loudly, not open: a deny config that exists and contains
+	 * rule lines but yields zero active rules means every flow is
+	 * offload-eligible -- for deployments using the deny list to
+	 * scope around fastpath bugs, that converts a config problem
+	 * into a network outage.
+	 */
+	if (candidates > 0 && deny_count == 0)
+		cmm_print(CMM_LOG_ERR,
+		    "deny: %s contains %d rule line%s but 0 rules loaded -- "
+		    "deny list is EMPTY, ALL flows are offload-eligible",
+		    confpath, candidates, candidates == 1 ? "" : "s");
 	return (0);
 }
 
