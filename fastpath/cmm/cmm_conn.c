@@ -691,6 +691,8 @@ handle_pf_ready(struct cmm_global *g, const struct pfn_event *ev)
  * observable.  Groundwork for offloading these flows out their
  * policy egress in a future change.
  */
+static uint64_t conn_policy_skipped;
+
 static void
 handle_pf_rt_skipped(struct cmm_global *g, struct pfn_event *ev)
 {
@@ -706,6 +708,8 @@ handle_pf_rt_skipped(struct cmm_global *g, struct pfn_event *ev)
 	int sidx, didx;
 	int len;
 	char buf[1024];
+
+	conn_policy_skipped++;
 
 	/* Same direction convention as pfn_extract_tuples(). */
 	sidx = (ev->direction == PF_IN) ? 0 : 1;
@@ -733,7 +737,7 @@ handle_pf_rt_skipped(struct cmm_global *g, struct pfn_event *ev)
 			buf[len] = '\0';
 			if (strcmp(buf, last_msg) != 0) {
 				strlcpy(last_msg, buf, sizeof(last_msg));
-				cmm_print(CMM_LOG_INFO, "%s", buf);
+				cmm_print(CMM_LOG_DEBUG, "%s", buf);
 			}
 		}
 		return;
@@ -751,7 +755,7 @@ handle_pf_rt_skipped(struct cmm_global *g, struct pfn_event *ev)
 		buf[len] = '\0';
 		if (strcmp(buf, last_msg) != 0) {
 			strlcpy(last_msg, buf, sizeof(last_msg));
-			cmm_print(CMM_LOG_INFO, "%s", buf);
+			cmm_print(CMM_LOG_DEBUG, "%s", buf);
 		}
 	}
 }
@@ -870,8 +874,28 @@ cmm_conn_maintenance(struct cmm_global *g)
 	/* Free unreferenced routes */
 	cmm_route_gc(g);
 
-	cmm_print(CMM_LOG_INFO, "conn: %u tracked, %u offloaded",
-	    conn_count, conn_offloaded);
+	/*
+	 * One-line status summary, printed only when the numbers move.
+	 * Answers "is anything offloading?" at a glance without
+	 * per-flow log volume (per-flow detail remains at DEBUG).
+	 */
+	{
+		static unsigned int last_count, last_off;
+		static uint64_t last_skip;
+
+		if (conn_count != last_count ||
+		    conn_offloaded != last_off ||
+		    conn_policy_skipped != last_skip) {
+			cmm_print(CMM_LOG_INFO,
+			    "conn: %u tracked, %u offloaded, %llu "
+			    "policy-skipped since start",
+			    conn_count, conn_offloaded,
+			    (unsigned long long)conn_policy_skipped);
+			last_count = conn_count;
+			last_off = conn_offloaded;
+			last_skip = conn_policy_skipped;
+		}
+	}
 }
 
 /* --- CDX flow counter sync to PF state table --------------------- */
